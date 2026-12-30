@@ -120,6 +120,8 @@ Database connected: { now: 2026-12-30T11:24:18.495Z }
 Server is running on port 3000
 ```
 
+To stop the API, press `Ctrl+C`. It finishes requests in progress and closes its database connections before it exits.
+
 ### 6. Check that it works
 
 In a second terminal:
@@ -263,7 +265,7 @@ docker compose logs db
 ```text
 hello-api/
 ├── src/
-│   ├── index.ts            # Express app and startup
+│   ├── index.ts            # Express app, startup and shutdown
 │   ├── db.ts               # PostgreSQL connection pool
 │   └── routes/
 │       └── healthRoute.ts  # The /health and /ready routes
@@ -290,6 +292,8 @@ hello-api/
 **`/health` doesn't depend on PostgreSQL.** It is a _liveness_ check: it answers "is this process working?" Tools often restart a service when this check fails, and restarting the API can't fix a broken database. `/ready` is a separate _readiness_ check: it queries the database and answers "can this service handle requests right now?"
 
 **The connection pool has an error handler.** The pool keeps idle connections open for a short time. If PostgreSQL stops while one is open, the pool emits an `error` event, and without a listener that event would crash the API. The handler logs the error and keeps the process running, and later queries open new connections.
+
+**The API handles shutdown signals.** On `SIGINT` (`Ctrl+C`) or `SIGTERM` (sent by tools such as Docker), it stops accepting new connections, lets requests in progress finish, then closes the connection pool. The order matters, because those requests may still need the database. If this takes longer than 10 seconds, the API exits anyway, so one stuck request can't block a shutdown.
 
 **Settings live in environment variables.** The same code can run with different settings on different machines, and secrets stay out of Git. Node loads the file with its built-in `--env-file` flag, so no extra package is needed.
 
@@ -325,6 +329,7 @@ docker compose up -d
 
 - [x] Connect the API to PostgreSQL
 - [x] Add a readiness check that includes the database
+- [x] Let requests in progress finish before shutting down
 - [ ] Add `POST /users` and `GET /users`
 - [ ] Add automated tests
 

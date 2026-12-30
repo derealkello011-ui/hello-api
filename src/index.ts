@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from 'express';
 import {pool, connectDB, disconnectDB} from './db.js';
 import healthRoute from './routes/healthRoute.js';
+import { type Server } from 'http';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -16,8 +17,35 @@ app.get( baseRoute, ( req: Request, res: Response ) => {
 
 app.use(baseRoute, healthRoute );
 
+let server: Server | undefined;
+
+const gracefulShutdown = async (signal: String) => { 
+    console.log( `Received ${ signal }. Closing server and database connections...` );
+    
+    if ( server ) {
+        server.close( async ( err ) => {
+            console.log( "HTTP Server closed." );
+            await disconnectDB();
+            process.exit( 0 );
+        } );
+    }
+    else { 
+        await disconnectDB();
+        process.exit( 0 );
+    }
+
+    setTimeout( () => {
+        console.error( "Could not close connections in time, forcefully shutting down." );
+        process.exit( 1 );
+    }, 10000 ).unref();
+}
+
+process.on( "SIGINT", () => gracefulShutdown( "SIGINT" ) );
+process.on( "SIGTERM", () => gracefulShutdown( "SIGTERM" ) );
+
+
 connectDB().then(() => {
-    app.listen(PORT, () => {
+    server = app.listen(PORT, () => {
         console.log(`Server is running on port ${PORT}`);
     } );
 }).catch((error) => {
