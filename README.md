@@ -10,9 +10,7 @@ This is the first project in my systems design learning roadmap. The goal was to
 
 ## Demo
 
-[![Download the hello-api demo video](docs/demo-cover.jpg)](https://github.com/derealkello011-ui/hello-api/raw/main/docs/demo.mp4)
-
-Click the image to download the 54-second video (3 MB, with sound). It shows the three endpoints, what happens when the database goes down, how the API recovers, and a clean shutdown.
+https://github.com/user-attachments/assets/556e0092-7b41-4a75-9fe3-9a4f8c623203
 
 ## Contents
 
