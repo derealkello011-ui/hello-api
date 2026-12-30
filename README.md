@@ -10,9 +10,9 @@ This is the first project in my systems design learning roadmap. The goal was to
 
 ## Demo
 
-[![Watch the hello-api demo video](docs/demo-cover.jpg)](docs/demo.mp4)
+[![Download the hello-api demo video](docs/demo-cover.jpg)](https://github.com/derealkello011-ui/hello-api/raw/main/docs/demo.mp4)
 
-Click the image to watch the 54-second video, with sound. It shows the three endpoints, what happens when the database goes down, how the API recovers, and a clean shutdown.
+Click the image to download the 54-second video (3 MB, with sound). It shows the three endpoints, what happens when the database goes down, how the API recovers, and a clean shutdown.
 
 ## Contents
 
