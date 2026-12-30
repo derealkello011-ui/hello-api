@@ -2,11 +2,11 @@
 
 # hello-api
 
-A small TypeScript and Express API with a health check endpoint, plus a PostgreSQL 17 database that runs in Docker Compose.
+A small TypeScript and Express API connected to a PostgreSQL 17 database that runs in Docker Compose. It has separate liveness and readiness checks.
 
 This is the first project in my systems design learning roadmap. The goal was to set up a clean backend workflow: a typed API, a reproducible database, configuration kept out of the code, and a repo that anyone can clone and run.
 
-> **Current status:** the API and the database both run, but they are **not connected yet**. The API doesn't read from or write to PostgreSQL.
+> **Current status:** the API connects to PostgreSQL and checks that it can run a query. It doesn't store or return any application data yet.
 
 ## Contents
 
@@ -30,6 +30,7 @@ This is the first project in my systems design learning roadmap. The goal was to
 | Node.js        | 20.6 or newer (built with 26) | Running the API                                                |
 | TypeScript     | 7                             | Type checking and compiling to JavaScript                      |
 | Express        | 5                             | HTTP server and routing                                        |
+| pg             | 8                             | PostgreSQL client and connection pool                          |
 | tsx            | 4                             | Running TypeScript directly, with auto-restart, in development |
 | PostgreSQL     | 17                            | Database                                                       |
 | Docker Compose | v2                            | Running PostgreSQL locally                                     |
@@ -42,12 +43,12 @@ This is the first project in my systems design learning roadmap. The goal was to
 │                                                     │
 │   client (curl or browser)                          │
 │        │                                            │
-│        │  GET /health                               │
+│        │  GET /api/v1/health or /api/v1/ready       │
 │        ▼                                            │
 │   hello-api (Node.js, port 3000)                    │
-│                                                     │
-│        ✗  not connected yet                         │
-│                                                     │
+│        │                                            │
+│        │  SQL through a connection pool (pg)        │
+│        ▼                                            │
 │   PostgreSQL 17 (Docker container, port 5432)       │
 │        │                                            │
 │        ▼                                            │
@@ -92,7 +93,10 @@ PORT=3000
 POSTGRES_USER=hello_user
 POSTGRES_PASSWORD=choose_a_password
 POSTGRES_DB=hello_db
+DATABASE_URL=postgresql://hello_user:choose_a_password@localhost:5432/hello_db
 ```
+
+The user, password and database name in `DATABASE_URL` must match the three `POSTGRES_*` values. Write them out in full: Node's `--env-file` doesn't replace references such as `${POSTGRES_USER}`.
 
 ### 4. Start PostgreSQL
 
@@ -101,7 +105,7 @@ docker compose up -d
 docker compose ps
 ```
 
-The `db` service should have a status of `Up`.
+The `db` service should have a status of `Up`. Start it before the API, because the API exits if it can't reach the database at startup.
 
 ### 5. Start the API
 
@@ -112,7 +116,8 @@ npm run dev
 You should see:
 
 ```text
-Server is up and listening on port 3000
+Database connected: { now: 2026-12-30T11:24:18.495Z }
+Server is running on port 3000
 ```
 
 ### 6. Check that it works
@@ -120,25 +125,26 @@ Server is up and listening on port 3000
 In a second terminal:
 
 ```bash
-curl http://localhost:3000/health
+curl http://localhost:3000/api/v1/health
+curl http://localhost:3000/api/v1/ready
 ```
 
 In Windows PowerShell, use `curl.exe` instead of `curl`.
 
-```json
-{ "message": "The TypeScript API is up and running" }
-```
+The first returns `{"status":"healthy"}`. The second returns the current time from PostgreSQL.
 
 ## Environment variables
 
-| Variable            | Used by        | Description                                                            |
-| ------------------- | -------------- | ---------------------------------------------------------------------- |
-| `PORT`              | API            | Port the API listens on. Falls back to `3000` if it's empty or not set |
-| `POSTGRES_USER`     | Docker Compose | Database user to create                                                |
-| `POSTGRES_PASSWORD` | Docker Compose | Password for that user. Required                                       |
-| `POSTGRES_DB`       | Docker Compose | Name of the database to create                                         |
+| Variable            | Used by        | Description                                                              |
+| ------------------- | -------------- | ------------------------------------------------------------------------ |
+| `PORT`              | API            | Port the API listens on. Falls back to `3000` if it's empty or not set   |
+| `POSTGRES_USER`     | Docker Compose | Database user to create                                                  |
+| `POSTGRES_PASSWORD` | Docker Compose | Password for that user. Required                                         |
+| `POSTGRES_DB`       | Docker Compose | Name of the database to create                                           |
+| `DATABASE_URL`      | API            | Address the API connects to. Must match the `POSTGRES_*` values. Required |
 
-- `.env` is ignored by Git, so real passwords are never committed. `.env.example` lists the variables without their values.
+- `.env` is ignored by Git, so real passwords are never committed. `.env.example` lists the variables with placeholder values.
+- If the password contains characters such as `@`, `/`, `#` or `%`, percent-encode them in `DATABASE_URL` only. For example, `@` becomes `%40`.
 - The three `POSTGRES_*` values are only applied when the database volume is **empty**. Changing them later has no effect on an existing database. See [Troubleshooting](#troubleshooting).
 
 ## Scripts
@@ -158,25 +164,61 @@ npm start
 
 ## API reference
 
-### `GET /health`
+All routes start with `/api/v1`.
+
+| Route                | What it does                                 | Success | Database down |
+| -------------------- | -------------------------------------------- | ------- | ------------- |
+| `GET /api/v1`        | Returns a welcome message                    | `200`   | `200`         |
+| `GET /api/v1/health` | Liveness: is the API process working?        | `200`   | `200`         |
+| `GET /api/v1/ready`  | Readiness: can the API use the database now? | `200`   | `503`         |
+
+### `GET /api/v1/health`
 
 Reports whether the API process is running and able to respond.
 
 **Request**
 
 ```bash
-curl -i http://localhost:3000/health
+curl -i http://localhost:3000/api/v1/health
 ```
 
 **Response: `200 OK`**
 
 ```json
 {
-  "message": "The TypeScript API is up and running"
+  "status": "healthy"
 }
 ```
 
 This endpoint doesn't check PostgreSQL. The reason is explained in [Design decisions](#design-decisions).
+
+### `GET /api/v1/ready`
+
+Runs a small query to check that the API can use PostgreSQL.
+
+**Request**
+
+```bash
+curl -i http://localhost:3000/api/v1/ready
+```
+
+**Response: `200 OK`**
+
+```json
+{
+  "current_time": "2026-12-30T11:30:00.254Z"
+}
+```
+
+**Response when the database is down: `503 Service Unavailable`**
+
+```json
+{
+  "error": "Service Unavailable"
+}
+```
+
+The API keeps running and becomes ready again when the database returns.
 
 Any other route returns Express's default `404 Not Found` response.
 
@@ -221,10 +263,13 @@ docker compose logs db
 ```text
 hello-api/
 ├── src/
-│   └── index.ts            # Express app and the /health route
+│   ├── index.ts            # Express app and startup
+│   ├── db.ts               # PostgreSQL connection pool
+│   └── routes/
+│       └── healthRoute.ts  # The /health and /ready routes
 ├── dist/                   # Compiled JavaScript (generated, not committed)
 ├── .env                    # Your local settings (not committed)
-├── .env.example            # The variables you need, without values
+├── .env.example            # The variables you need, with placeholder values
 ├── .gitignore
 ├── docker-compose.yaml     # PostgreSQL service and its volume
 ├── LICENSE
@@ -242,7 +287,9 @@ hello-api/
 
 **PostgreSQL is pinned to version 17.** Using `latest` could pull in a new major version without warning, and a new major version can't read an older version's data files directly.
 
-**`/health` doesn't depend on PostgreSQL.** It is a _liveness_ check: it answers "is this process working?" Tools often restart a service when this check fails, and restarting the API can't fix a broken database. Once the API uses the database, a separate _readiness_ check can answer "can this service handle requests right now?"
+**`/health` doesn't depend on PostgreSQL.** It is a _liveness_ check: it answers "is this process working?" Tools often restart a service when this check fails, and restarting the API can't fix a broken database. `/ready` is a separate _readiness_ check: it queries the database and answers "can this service handle requests right now?"
+
+**The connection pool has an error handler.** The pool keeps idle connections open for a short time. If PostgreSQL stops while one is open, the pool emits an `error` event, and without a listener that event would crash the API. The handler logs the error and keeps the process running, and later queries open new connections.
 
 **Settings live in environment variables.** The same code can run with different settings on different machines, and secrets stay out of Git. Node loads the file with its built-in `--env-file` flag, so no extra package is needed.
 
@@ -258,10 +305,13 @@ The code hasn't been compiled yet. Run `npm run build`, then `npm start`.
 Another program is using the API's port. Stop it, or change `PORT` in `.env`.
 
 **Port 5432 is already in use**
-PostgreSQL may already be installed on your computer, or another container may be using the port. In `docker-compose.yaml`, change only the left-hand number, for example `"5433:5432"`, then connect on port 5433.
+PostgreSQL may already be installed on your computer, or another container may be using the port. In `docker-compose.yaml`, change only the left-hand number, for example `"5433:5432"`, then use port 5433 in `DATABASE_URL`.
 
 **Docker can't connect to the Docker API or daemon**
 Docker Desktop isn't running. Start it and try again.
+
+**`password authentication failed for user ...`**
+Check that `DATABASE_URL` matches the `POSTGRES_*` values and contains no `${...}`. If the user in the error isn't the one in `.env`, your terminal may already have its own `DATABASE_URL`, which takes priority over the file. Open a new terminal. `docker compose logs db` often shows a more exact reason.
 
 **You changed a `POSTGRES_*` value and now can't log in**
 Those values are only used when the database is first created. Either go back to the old values, or, if you don't need the data, reset the database:
@@ -273,8 +323,9 @@ docker compose up -d
 
 ## What's next
 
-- [ ] Connect the API to PostgreSQL
-- [ ] Add a readiness check that includes the database
+- [x] Connect the API to PostgreSQL
+- [x] Add a readiness check that includes the database
+- [ ] Add `POST /users` and `GET /users`
 - [ ] Add automated tests
 
 ## License
